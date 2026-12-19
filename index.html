@@ -1,0 +1,95 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Квартира 41,16 · Прогулка</title>
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none}
+#scene{display:block;width:100%;height:100%;height:100dvh;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+</style></head><body><canvas id="scene" aria-label="Прогулка по квартире. На телефоне ведите пальцем слева для движения, справа для обзора."></canvas><script>
+'use strict';
+const scene=document.querySelector('#scene');
+const gl=scene.getContext('webgl',{antialias:true,alpha:false});
+if(!gl){document.body.textContent='Для 3D-прогулки включите аппаратное ускорение в браузере.';throw Error('WebGL unavailable')}
+const height=2.8, scale=68, vertices=[], solids=[];
+const X=p=>(p-140)/scale,Z=p=>(p-61)/scale;
+function box(x1,z1,x2,z2,y1,y2,mat){
+ const p=[[x1,y1,z1],[x2,y1,z1],[x2,y2,z1],[x1,y2,z1],[x1,y1,z2],[x2,y1,z2],[x2,y2,z2],[x1,y2,z2]];
+ const faces=[[0,1,2,3,0,0,-1],[4,5,6,7,0,0,1],[0,4,7,3,-1,0,0],[1,5,6,2,1,0,0],[3,2,6,7,0,1,0],[0,1,5,4,0,-1,0]];
+ for(const [a,b,c,d,nx,ny,nz] of faces)for(const i of [a,b,c,a,c,d])vertices.push(...p[i],nx,ny,nz,mat)
+}
+function slab(a,b,c,d,lo=0,hi=height,m=0){box(X(a),Z(b),X(c),Z(d),lo,hi,m);if(lo<1.6&&hi>.25)solids.push([X(a),Z(b),X(c),Z(d)])}
+for(const [a,b,c,d] of [[109,28,845,282],[109,282,497,408],[109,408,430,502]]){
+ box(X(a),Z(b),X(c),Z(d),-.08,0,1);box(X(a),Z(b),X(c),Z(d),height,height+.08,2)}
+for(const r of [[109,28,845,61],[825,61,845,144],[825,219,845,282],[413,262,845,282],[465,282,497,408],[412,390,465,408],[412,408,430,502],[109,475,412,502],[109,28,140,70],[109,235,140,343],[109,452,140,475],[140,262,355,272],[140,272,218,282],[413,262,465,272],[486,61,546,187],[546,176,596,187],[656,176,722,187],[711,61,722,176]])slab(...r);
+slab(355,262,413,272,2.1);slab(596,176,656,187,2.1);
+slab(825,144,845,219,2.1);slab(829,144,837,219,0,2.1,4);slab(828,147,829,216,.025,2.065,5);
+slab(826,152,828,156,.95,1.08,4);slab(824,152,826,162,1.00,1.025,3);slab(827,180,828,181.5,1.51,1.53,3);
+function windowAt(a,b){
+ slab(109,a,140,b,0,.8);slab(109,a,140,b,2.45);slab(116,a,143,b,.78,.805,3);
+ slab(119,a,122,b,.80,2.45,3);
+ const split=a+(b-a)*.64;
+ for(const [l,r] of [[a,split],[split,b]]){
+ slab(122,l+2,123,r-2,.84,2.41,4);slab(123,l+2.7,124,r-2.7,.852,2.398,6)}
+ slab(124,split-1,125,split+1,1.55,1.64,3)}
+windowAt(70,235);windowAt(343,452);
+function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s}
+const prog=gl.createProgram();
+gl.attachShader(prog,shader(gl.VERTEX_SHADER,`
+attribute vec3 pos,norm;attribute float material;uniform vec3 eye;uniform vec2 angle;uniform float aspect;varying vec3 P,N;varying float M;
+void main(){P=pos;N=norm;M=material;vec3 q=pos-eye;float s=sin(angle.x),c=cos(angle.x),t=sin(angle.y),v=cos(angle.y);float f=dot(q.xz,vec2(s,-c));float depth=f*v+q.y*t;gl_Position=vec4((q.x*c+q.z*s)*1.48/aspect,(q.y*v-f*t)*1.48,depth*1.0016-.064,depth);}`));
+gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,`
+precision highp float;varying vec3 P,N;varying float M;
+float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
+float band(float x,float a,float b,float w){return smoothstep(a-w,a+w,x)*(1.-smoothstep(b-w,b+w,x));}
+float pane(float z,float a,float b,float w){return band(z,a+.05,b-.05,w)*(1.-band(z,mix(a,b,.64)-.025,mix(a,b,.64)+.025,w));}
+void main(){vec2 uv=abs(N.y)>.5?P.xz:(abs(N.x)>.5?P.zy:P.xy);float grain=noise(uv*80.)-.5;float cloud=noise(uv*5.)-.5;
+float day=exp(-max(0.,P.x)*.21);float light=.71+.20*day+.04*N.z+.025*N.x;
+vec3 col=vec3(.94,.925,.895);if(M>.5&&M<1.5){col=vec3(.63,.62,.60);light+=grain*.07+cloud*.045;}if(M>1.5&&M<2.5)col=vec3(.85,.835,.80);
+if(M>2.5)col=vec3(.96,.95,.93);if(M>3.5)col=vec3(.19,.18,.17);if(M>4.5)col=vec3(.38,.34,.30);
+float d=max(P.x+.24,0.),z=P.z-.31*d,h=P.y+.64*d,w=.012+.012*d;
+float sun=(pane(z,.132,2.559,w)+pane(z,4.147,5.75,w))*band(h,.84,2.41,w)*max(0.,dot(N,normalize(vec3(-1.,.64,-.31))));
+if(P.z>2.95&&z<3.12)sun=0.;
+float contact=abs(N.y)<.5 ? .055*exp(-P.y*7.)+.035*exp(-(2.8-P.y)*7.) : .045*exp(-abs(P.x)*4.);
+vec3 rgb=col*(light-contact+grain*.012+cloud*.014)+vec3(.40,.35,.27)*sun;
+if(M>5.5)rgb=mix(vec3(.965,.978,1.),vec3(.88,.92,.95),clamp((P.y-.8)*.35,0.,1.));gl_FragColor=vec4(rgb,1.);}`));
+gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));gl.useProgram(prog);
+gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);
+for(const [name,size,offset] of [['pos',3,0],['norm',3,12],['material',1,24]]){const a=gl.getAttribLocation(prog,name);gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,size,gl.FLOAT,false,28,offset)}
+const u=Object.fromEntries(['eye','angle','aspect'].map(n=>[n,gl.getUniformLocation(prog,n)]));gl.enable(gl.DEPTH_TEST);
+let x=X(440),z=Z(209),yaw=-1.42,pitch=-.055,last=0,dirty=true;
+const keys=new Set();let sx=0,sy=0;
+function free(a,b){return solids.every(([l,t,r,d])=>Math.hypot(a-Math.max(l,Math.min(r,a)),b-Math.max(t,Math.min(d,b)))>=.18)}
+function render(){const ratio=Math.min(devicePixelRatio,1.6),w=Math.round(scene.clientWidth*ratio),h=Math.round(scene.clientHeight*ratio);if(w!==scene.width||h!==scene.height){scene.width=w;scene.height=h}gl.viewport(0,0,w,h);gl.clearColor(.91,.92,.93,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniform3f(u.eye,x,1.62,z);gl.uniform2f(u.angle,yaw,pitch);gl.uniform1f(u.aspect,w/h);gl.drawArrays(gl.TRIANGLES,0,vertices.length/7);}
+function frame(now){const dt=Math.min(.04,(now-last)/1000);last=now;
+const down=(...codes)=>Number(codes.some(c=>keys.has(c)));
+const f=down('KeyW','ArrowUp')-down('KeyS','ArrowDown')+sy,r=down('KeyD')-down('KeyA')+sx,turn=down('ArrowRight')-down('ArrowLeft');
+if(f||r||turn){yaw+=turn*dt*1.65;const step=1.65*dt/Math.max(1,Math.hypot(f,r));const dx=(f*Math.sin(yaw)+r*Math.cos(yaw))*step,dz=(-f*Math.cos(yaw)+r*Math.sin(yaw))*step;if(free(x+dx,z))x+=dx;if(free(x,z+dz))z+=dz;dirty=true}
+if(dirty){render();dirty=false}requestAnimationFrame(frame)}
+onkeydown=e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD'].includes(e.code)){e.preventDefault();keys.add(e.code)}};onkeyup=e=>keys.delete(e.code);
+let move=null,look=null;
+scene.onpointerdown=e=>{
+ const walking=e.pointerType==='touch' && e.clientX<scene.clientWidth/2;
+ if(walking ? move : look)return;
+ const point={id:e.pointerId,x:e.clientX,y:e.clientY};
+ if(walking)move=point;else look=point;
+ scene.setPointerCapture(e.pointerId);
+};
+scene.onpointermove=e=>{
+ if(move?.id===e.pointerId){
+  const dx=e.clientX-move.x,dy=move.y-e.clientY;
+  const radius=Math.max(36,Math.hypot(dx,dy));
+  sx=dx/radius;sy=dy/radius;
+ }
+ if(look?.id===e.pointerId){
+  yaw+=(e.clientX-look.x)*.005;
+  pitch=Math.max(-1.35,Math.min(1.35,pitch-(e.clientY-look.y)*.005));
+  look.x=e.clientX;look.y=e.clientY;dirty=true;
+ }
+};
+scene.onpointerup=scene.onpointercancel=scene.onlostpointercapture=e=>{
+ if(move?.id===e.pointerId){move=null;sx=sy=0}
+ if(look?.id===e.pointerId)look=null;
+};
+onblur=()=>{keys.clear();move=look=null;sx=sy=0};
+onresize=()=>dirty=true;
+requestAnimationFrame(frame);</script></body></html>
+
+
